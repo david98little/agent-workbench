@@ -1,0 +1,13 @@
+{
+  "worker": "my-machine",
+  "ownerName": "我",
+  "workdir": "",
+  "feishu": {
+    "tenant": "your-tenant",
+    "chatId": "oc_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+    "ownerOpenId": "ou_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+    "baseToken": "xxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+    "tableId": "tblxxxxxxxxxxxxxx",
+    "tableUrl": "https://your-tenant.feishu.cn/wiki/xxxxxxxx?table=tblxxxxxxxxxxxxxx"
+  }
+}

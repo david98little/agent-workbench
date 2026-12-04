@@ -1,0 +1,362 @@
+{
+  "sources": {
+    "local": {
+      "name": "本机"
+    }
+  },
+  "agents": {
+    "claude": {
+      "name": "Claude Code",
+      "worker": "{{WORKER}}",
+      "use": "claude",
+      "access": "full",
+      "timeout": 30
+    },
+    "codex": {
+      "name": "Codex",
+      "worker": "{{WORKER}}",
+      "use": "codex",
+      "access": "full"
+    },
+    "watcher": {
+      "name": "飞书巡检",
+      "worker": "{{WORKER}}",
+      "use": "command",
+      "command": [
+        "node",
+        "{{HOME}}/.claude/scripts/feishu/watch-deploy.mjs"
+      ]
+    },
+    "ownerwatch": {
+      "name": "负责人回复监听",
+      "worker": "{{WORKER}}",
+      "use": "command",
+      "command": [
+        "node",
+        "{{HOME}}/.claude/scripts/feishu/watch-owner-reply.mjs"
+      ]
+    },
+    "inbox": {
+      "name": "飞书指令监听",
+      "worker": "{{WORKER}}",
+      "use": "command",
+      "command": [
+        "node",
+        "{{HOME}}/.claude/scripts/feishu/inbox-watch.mjs"
+      ]
+    },
+    "syncer": {
+      "name": "台账同步",
+      "worker": "{{WORKER}}",
+      "use": "command",
+      "command": [
+        "node",
+        "{{HOME}}/.claude/scripts/feishu/ledger-sync.mjs",
+        "--one-way"
+      ]
+    },
+    "patrol": {
+      "name": "表格巡检",
+      "worker": "{{WORKER}}",
+      "use": "command",
+      "command": [
+        "node",
+        "{{HOME}}/.claude/scripts/feishu/table-patrol.mjs"
+      ]
+    },
+    "outbox": {
+      "name": "安静时段补发",
+      "worker": "{{WORKER}}",
+      "use": "command",
+      "command": [
+        "node",
+        "{{HOME}}/.claude/scripts/feishu/flush-outbox.mjs"
+      ]
+    }
+  },
+  "channels": {
+    "notify": {
+      "name": "桌面通知（可点击）"
+    }
+  },
+  "rules": [
+    {
+      "name": "试一下",
+      "when": {
+        "source": "local",
+        "types": [
+          "try.*"
+        ]
+      },
+      "to": "claude",
+      "cwd": "{{HOME}}\\.agent-autoloop\\try",
+      "prompt": "这是 agent-autoloop try 的试跑，不要改任何文件，不要做别的事。读资料文件。如果 answers 是空的，就问一个问题：title 写“试跑：选一个颜色”，text 写“这是一次试跑，选哪个都行。”，options 写 [\"蓝色\",\"绿色\"]，key 写 try-color，第一行结论写“问了一个问题”。如果 answers 不是空的，第一行结论写“你选了某某，试跑通过”，把某某换成 answers 里的 chosen（所选那项的文字），不附回执。"
+    },
+    {
+      "name": "日报分拣",
+      "when": {
+        "cron": "50 17 * * *"
+      },
+      "to": "claude",
+      "cwd": "{{WORKDIR}}",
+      "prompt": "按 daily-triage 技能执行每日事项分拣（2026-11-25 起的新口径）：① 按 session-recon 技能扫会话（--hours 12），把进展 te log 进现有事项、新事项 te add 成待确认；② 跑 node {{HOME}}/.claude/scripts/feishu/ledger-sync.mjs 同步飞书「事项跟进」表；③ 以飞书卡片（send-card.mjs）汇总本次结果：新建几条、推进几条、没记几条。台账是唯一入口，不要直接写飞书表；拿不准的新事项不建。"
+    },
+    {
+      "name": "发现部署反馈",
+      "when": {
+        "cron": "*/3 * * * *"
+      },
+      "to": "watcher",
+      "cwd": "{{HOME}}",
+      "tell": "never",
+      "emits": {
+        "source": "local",
+        "types": [
+          "feedback.update"
+        ]
+      }
+    },
+    {
+      "name": "飞书指令监听",
+      "when": {
+        "cron": "*/2 * * * *"
+      },
+      "to": "inbox",
+      "cwd": "{{HOME}}",
+      "tell": "never",
+      "emits": {
+        "source": "local",
+        "types": [
+          "feishu.message"
+        ]
+      }
+    },
+    {
+      "name": "飞书指令处理",
+      "when": {
+        "source": "local",
+        "types": [
+          "feishu.message"
+        ]
+      },
+      "to": "claude",
+      "cwd": "{{WORKDIR}}",
+      "parallel": 1,
+      "prompt": "事件是用户在飞书机器人私聊（chat_id {{FEISHU_CHAT_ID}}）发来的一条消息，detail 有原文、发送人和时间。按意图处理，处理完用机器人身份把结果回复到同一个 chat（lark-cli im +messages-send --chat-id {{FEISHU_CHAT_ID}} --as bot --text '…'，不要用 --as user，也绝不发给任何其他人或群）：① 卡片的答复：优先识别『<卡片号> <选项号>』格式（如『20 1』表示给卡片 20 选第 1 项），直接 agent-autoloop answer <卡片号> <选项号>；若消息是纯选项语义（『可以发出』『先改再发』『不回』『已授权』）或纯序号，先运行 agent-autoloop status 看等你决定的卡片，匹配最相关的一张作答。作答后回一句『已代答卡片 #N：<所选文字>』。② 查进度或日志（含『进度』『日志』『结果』之类）：挑最相关的最近轮次运行 agent-autoloop why <轮次>，回复『首行结论 + 最近 5 步 + 异常与待办』，不贴全量日志。③ 新事项或指令：能定位上下文就先查证再回答；需要跟踪的按 task-engine 技能记入台账（pending），回复带事项编号与下一步建议；范围太大当场做不了的先记账再说明。④ 盘点/简报口令：『补记 N』——按最近一张盘点卡片里「疑似漏记」第 N 条建事项（te add，--kind 必填，note 写来源）；『结案 N』——把对应事项推进到 done（te stage <id> done --reason 『用户确认结案』）。执行后回复结果。⑤ 其他闲聊或确认类：简短回应，不执行动作。未经他明确要求，不做任何对外操作。"
+    },
+    {
+      "name": "部署信号派测",
+      "when": {
+        "source": "local",
+        "types": [
+          "feedback.update"
+        ]
+      },
+      "to": "claude",
+      "cwd": "{{WORKDIR}}",
+      "parallel": 1,
+      "prompt": "事件来自飞书巡检（watch-deploy），detail 有发送人、会话、原文、命中关键词、信号档位和被回复消息。按信号处理：\n\n① 上线信号（正式环境/生产环境/已上线/发版）：不测试、不派单。te log 记一笔上线，发一张纯提醒卡片「XX 已上正式环境，建议自己点一遍关键路径」即可。\n\n② 强信号（明确 localpre/测试环境/已更新可测）：\n1. 先查台账：te list --json + te show，按模块/项目关键词找现有事项。若同模块已有测试在跑（status=进行中，且 session 或近 30 分钟备注有测试动作），标「用户已测/进行中」，发一句「检测到已在测试，不重复派」，结束。\n2. 没有则建/复用事项：te add --title ... --kind 公司 --status 待派（已有则复用）；te work <id>；在知识库检索对应需求/用例/反馈，按 team-dispatcher 的备任务单规则填 task.md 的范围来源和验收清单；te stage <id> doing；te task <id> --role 执行；te status <id> 进行中 --note \"部署信号自动派测\"。\n3. 发事件 task.assigned：subject=<id>，detail={\"id\":\"<id>\",\"workdir\":\"<路径>\",\"mode\":\"deploy-test\"}。\n4. 用 send-card.mjs 发一张「已开始测试」卡片给用户：模块、来源消息、开始时间、执行将按清单跑；不要直接发开发。\n5. 5 分钟窗口：信号出现到派单尽量 1 分钟内完成；轮询每 3 分钟一次，超时先发卡说明。\n\n③ 弱信号（只说开发好了/可以测了或定位不到模块）：不派单，发 ask 卡片（原文+你的猜测+选项：开始测试/忽略）。\n\n环境不可用（localpre 打不开/登录失效）：不硬跑；te status <id> 等待外部 --note \"环境不可用\"，发卡片说明，等环境恢复后重跑同一任务。\n\n测试结果由执行/审核链路负责，本规则不直接下结论。最后一行写结论。"
+    },
+    {
+      "name": "负责人回复监听",
+      "when": {
+        "cron": "*/10 * * * *"
+      },
+      "to": "ownerwatch",
+      "cwd": "{{HOME}}",
+      "tell": "never",
+      "emits": {
+        "source": "local",
+        "types": [
+          "owner.reply"
+        ]
+      }
+    },
+    {
+      "name": "负责人回复处理",
+      "when": {
+        "source": "local",
+        "types": [
+          "owner.reply"
+        ]
+      },
+      "to": "claude",
+      "cwd": "{{WORKDIR}}",
+      "parallel": 1,
+      "prompt": "事件来自负责人回复监听（watch-owner-reply）：detail 有负责人、若干条新消息原文、该负责人名下活跃事项清单。按 owner-reply 技能执行：判断消息指向哪个事项、属于什么性质，记录进展（te log）、推进阶段（te stage）、必要时拟回复或下一步并整理成 ask 卡片给用户确认——不要直接给负责人回消息。消息若含 localpre／测试环境／已上线／发版等部署关键词，跳过不处理（交给「反馈模块测试」链路）。与本事项无关的消息直接跳过。最后一行写结论。"
+    },
+    {
+      "name": "跟进督办",
+      "when": {
+        "cron": "30 10 * * 1-5"
+      },
+      "to": "claude",
+      "cwd": "{{WORKDIR}}",
+      "parallel": 1,
+      "prompt": "【时段闸门】开始前先看当前时间（北京时间）：若不是工作日（周一至周五）或不在 09:00–19:00，本轮直接结束，不发送任何消息或卡片，结论只写「超时段，顺延」。若在时段内，按下面执行。\n\n工作日上午跟进督办（10:30，全自动已授权）。按 follow-up 技能执行：读台账筛出今天到期／2 天内到期／逾期／长期无更新且负责人非空的事项（排除今天已跟进过的、已有待答卡片且重复的；最多 3 件），为每件拟好发给负责人的话，直接以用户本人身份飞书私聊发出（--as user，只发台账登记的负责人，不发群），每发一件 te log 记账，最后发一张「已跟进」摘要卡（send-card.mjs）说明发了谁、问了什么。不需要逐条请示。"
+    },
+    {
+      "name": "台账同步",
+      "when": {
+        "cron": "*/5 * * * *"
+      },
+      "to": "syncer",
+      "cwd": "{{HOME}}",
+      "tell": "never"
+    },
+    {
+      "name": "表格巡检",
+      "when": {
+        "cron": "*/10 9-17 * * 1-5"
+      },
+      "to": "patrol",
+      "cwd": "{{HOME}}",
+      "tell": "never",
+      "emits": {
+        "source": "local",
+        "types": [
+          "table.advice"
+        ]
+      }
+    },
+    {
+      "name": "建议处理",
+      "when": {
+        "source": "local",
+        "types": [
+          "table.advice"
+        ]
+      },
+      "to": "claude",
+      "cwd": "{{WORKDIR}}",
+      "parallel": 1,
+      "prompt": "事件来自表格巡检：用户在飞书「事项跟进」表给某个事项写了批注（批注），detail 里有事项编号、标题、阶段、record_id 和批注原文。按批注调整事项：涉及阶段/优先级/截止日期的用 te stage / te meta 修改（任务引擎 CLI：node {{HOME}}/.task-engine/bin/te.mjs）；涉及具体工作的按批注直接执行（低风险动作）；批注若指派了人或角色，记入事项进展（te log）。处理完成后：① 用 lark-cli base +record-batch-update --base-token {{BASE_TOKEN}} --table-id {{TABLE_ID}} --as user 把该行「批注」清空（--json 形如 {\"update_records\":{\"<record_id>\":{\"批注\":\"\"}}}）；② te log 记录『按 David 建议调整：…』；③ 若批注意图拿不准，不要执行也不清空，发一张 ask 卡片问用户。"
+    },
+    {
+      "name": "晨间简报",
+      "when": {
+        "cron": "0 9 * * 1-5"
+      },
+      "to": "claude",
+      "cwd": "{{WORKDIR}}",
+      "parallel": 1,
+      "prompt": "【时段闸门】开始前先看当前时间（北京时间）：若不是工作日（周一至周五）或不在 09:00–18:00，本轮直接结束，不发送任何消息或卡片，结论只写「超时段，顺延」。若在时段内，按下面执行。\n\n工作日晨间简报（09:00）。按 daily-brief 技能执行 morning：先跑 session-recon（--hours 16）把昨晚和今早会话里的交办与进展写进台账，再读台账组稿，以飞书卡片发送（send-card.mjs，标题「晨间简报 · M-D」，正文按技能的卡片结构，15 行以内）。只做低风险动作。"
+    },
+    {
+      "name": "下午简报",
+      "when": {
+        "cron": "30 13 * * 1-5"
+      },
+      "to": "claude",
+      "cwd": "{{WORKDIR}}",
+      "parallel": 1,
+      "prompt": "【时段闸门】开始前先看当前时间（北京时间）：若不是工作日（周一至周五）或不在 09:00–18:00，本轮直接结束，不发送任何消息或卡片，结论只写「超时段，顺延」。若在时段内，按下面执行。\n\n工作日下午简报（13:30）。按 daily-brief 技能执行 afternoon：先跑 session-recon（--hours 6）把上午会话里的交办与进展写进台账（尤其是『已安排给谁』『谁发了什么』这类事实），再读台账组稿，以飞书卡片发送（标题「下午简报 · M-D」，15 行以内）。只做低风险动作。"
+    },
+    {
+      "name": "收工简报",
+      "when": {
+        "cron": "30 17 * * 1-5"
+      },
+      "to": "claude",
+      "cwd": "{{WORKDIR}}",
+      "parallel": 1,
+      "prompt": "【时段闸门】开始前先看当前时间（北京时间）：若不是工作日（周一至周五）或不在 09:00–18:00，本轮直接结束，不发送任何消息或卡片，结论只写「超时段，顺延」。若在时段内，按下面执行。\n\n工作日收工简报（17:30，赶在 18:00 安静时段前发）。按 daily-brief 技能执行 evening：先跑 session-recon（--hours 6）把下午会话里的交办与进展写进台账，再读台账组稿，以飞书卡片发送（标题「收工简报 · M-D」，结尾一句「明天建议先做 X」，15 行以内）。只做低风险动作。"
+    },
+    {
+      "name": "台账校准",
+      "when": {
+        "cron": "0 4 1 * *"
+      },
+      "to": "claude",
+      "cwd": "{{WORKDIR}}",
+      "parallel": 1,
+      "prompt": "台账深度校准（每月例行，也可手动触发）。目标：台账从『环节流水账』校准成『事项级台账』，阶段有证据。① 读全量台账：node {{HOME}}/.task-engine/bin/te.mjs list --json，逐条用 context 看时间线。② 拉证据：node {{HOME}}/.claude/scripts/session-scan.mjs --hours 720 --max-sessions 60 --per-session 12；再按每个事项的关键词（事项名核心词；相关人：负责人、负责人、负责人、负责人、科室；状态词：交接、上线、提测、评审、确认、开发完成、发版、部署）在 {{HOME}}/.claude/projects 的 jsonl 里 Grep，读命中上下文确认时间与结论。③ 粒度校准：一条事项=需求/功能/活动/交付物；『复核、核对、冒烟复测、沟通、汇报材料修改』等环节并入所属事项（te merge <源> <目标>），不单独成条。④ 改名：te rename 精简（对象+交付物，≤14 字，不带环节/状态词）。⑤ 重定价段：按证据设置 pending/doing/review/done/shelved，理由（哪天哪个会话、谁说的）写进 te stage --reason；证据不足的留 pending 并在 note 注明缺什么。同时核对每条事项的**类型（个人/公司）**，缺的补上（te meta --kind）。必须跨会话交叉对比——例如『业务生物调查』要找到『交接给负责人』的记录并据此调整阶段。⑥ 完成后发 notice 卡片：改名/合并/阶段调整清单及依据。约束：不删除事项，合并用 te merge（源条目自动归档）；每个动作都要有理由。"
+    },
+    {
+      "name": "每日盘点",
+      "when": {
+        "cron": "50 17 * * *"
+      },
+      "to": "claude",
+      "cwd": "{{WORKDIR}}",
+      "parallel": 1,
+      "prompt": "【时段闸门】开始前先看当前时间（北京时间）：若不是工作日（周一至周五）或不在 09:00–18:00，本轮直接结束，不发送任何消息或卡片，结论只写「超时段，顺延」。若在时段内，按下面执行。\n\n每日待办盘点。按 daily-review 技能执行（session-recon 窗口 --hours 30）：先记账，再做漏记检查与状态体检（停滞/该催/疑似已完成），更新下一步建议，最后发一张盘点卡片（标题「待办盘点 · M-D」）：今日账、状态异常、疑似漏记（带回「补记 N」口令）。不擅自标 done。"
+    },
+    {
+      "name": "会话侦察·周补扫",
+      "when": {
+        "cron": "40 17 * * 0"
+      },
+      "to": "claude",
+      "cwd": "{{WORKDIR}}",
+      "parallel": 1,
+      "prompt": "【时段闸门】开始前先看当前时间（北京时间）：若不是工作日（周一至周五）或不在 09:00–18:00，本轮直接结束，不发送任何消息或卡片，结论只写「超时段，顺延」。若在时段内，按下面执行。\n\n每周全量补扫。按 session-recon 技能执行，窗口 --hours 168，新事项最多 15 条。卡片里另列一句：台账中『执行中/待验收』但本周无动静的事项。"
+    },
+    {
+      "name": "调度·晨间派单",
+      "when": {
+        "cron": "45 8 * * 1-5"
+      },
+      "to": "claude",
+      "cwd": "{{WORKDIR}}",
+      "skill": "team-dispatcher",
+      "parallel": 1
+    },
+    {
+      "name": "执行·接单",
+      "when": {
+        "source": "local",
+        "types": [
+          "task.assigned"
+        ]
+      },
+      "to": "claude",
+      "cwd": "{{WORKDIR}}",
+      "skill": "team-executor",
+      "parallel": 1
+    },
+    {
+      "name": "审核·验收",
+      "when": {
+        "source": "local",
+        "types": [
+          "task.submitted"
+        ]
+      },
+      "to": "codex",
+      "cwd": "{{WORKDIR}}",
+      "skill": "team-auditor",
+      "parallel": 1
+    },
+    {
+      "name": "早间补发",
+      "when": {
+        "cron": "0 9 * * *"
+      },
+      "to": "outbox",
+      "cwd": "{{HOME}}",
+      "tell": "never"
+    },
+    {
+      "name": "待办月度管理",
+      "when": {
+        "cron": "30 9 1 * *"
+      },
+      "to": "claude",
+      "cwd": "{{WORKDIR}}",
+      "skill": "todo-steward",
+      "parallel": 1
+    },
+    {
+      "name": "决策学习周报",
+      "when": {
+        "cron": "0 17 * * 5"
+      },
+      "to": "claude",
+      "cwd": "{{WORKDIR}}",
+      "skill": "decision-review",
+      "parallel": 1
+    }
+  ],
+  "elsewhere": []
+}

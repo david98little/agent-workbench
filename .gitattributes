@@ -1,0 +1,7 @@
+# 统一换行：仓库内一律 LF，检出到 Windows 也不转 CRLF
+* text=auto eol=lf
+
+*.ps1 text eol=crlf
+*.bat text eol=crlf
+*.png binary
+*.jpg binary
