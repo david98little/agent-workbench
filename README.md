@@ -120,7 +120,7 @@ node bin/render-rules.mjs
 ## 安全
 
 - 仓库里**没有任何凭证**。所有密钥、chat id、open id、Base token 都是占位符，运行时从 `~/.workbench/config.json` 或环境变量取。
-- 脚本读取的环境变量：`FEISHU_CHAT_ID`、`FEISHU_OWNER_OPEN_ID`、`FEISHU_BASE_TOKEN`、`FEISHU_TABLE_ID`、`LARK_CLI_ENTRY`、`TE_HOME`、`TE_BIN`。
+- 脚本读取的环境变量：`FEISHU_CHAT_ID`、`FEISHU_OWNER_OPEN_ID`、`FEISHU_BASE_TOKEN`、`FEISHU_TABLE_ID`、`FEISHU_SOURCE_BASE_TOKEN`、`FEISHU_SOURCE_TABLE_ID`、`FEISHU_PROJECT_FIELD_ID`、`LARK_CLI_ENTRY`、`TE_HOME`、`TE_BIN`。
 - 台账与本机数据（`*.db`、`*.jsonl`、`outbox/`、`logs/`）已在 `.gitignore` 中排除。
 - 对外发送（给本人以外的人发消息）默认永远需要人工确认，规则里写死。
 

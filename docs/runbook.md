@@ -81,6 +81,8 @@ node $TE audit <编号> --result pass --round 1
 
 所有飞书脚本通过 `scripts/lib/larkcli.mjs` 定位 CLI，顺序是：`LARK_CLI_ENTRY` 环境变量 → 各平台全局安装路径 → `npm root -g` → 回退到 PATH 里的 `lark-cli`。
 
+台账同步会从源表读「项目」字段的现有选项，源表地址用 `FEISHU_SOURCE_BASE_TOKEN` / `FEISHU_SOURCE_TABLE_ID` / `FEISHU_PROJECT_FIELD_ID` 指定；不填就跳过项目字段，不影响其余同步。
+
 ## 六、常见问题
 
 **飞书授权失效**

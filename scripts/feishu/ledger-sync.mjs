@@ -50,14 +50,17 @@ function lark(args, options = {}) {
 }
 
 /** 项目字段是动态选项，从源表取现有选项；账套里的简称做一次映射，源表没有的名字就不写 */
-const PROJECT_ALIAS = { 示例项目: "示例项目" };
+const PROJECT_ALIAS = {}; // 账套简称 → 源表选项名，按需填
+const SOURCE_TABLE = process.env.FEISHU_SOURCE_TABLE_ID ?? TABLE;
+const PROJECT_FIELD = process.env.FEISHU_PROJECT_FIELD_ID ?? "";
 function projectOptions() {
   try {
+    if (!PROJECT_FIELD) return null;
     const out = lark([
       "base", "+field-get",
-      "--base-token", BASE,
-      "--table-id", "tblPOMcm88PQkqHC",
-      "--field-id", "fldQ3th9IR",
+      "--base-token", process.env.FEISHU_SOURCE_BASE_TOKEN ?? BASE,
+      "--table-id", SOURCE_TABLE,
+      "--field-id", PROJECT_FIELD,
       "--as", "user",
       "--format", "json",
     ]);
